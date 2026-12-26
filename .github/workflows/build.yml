@@ -1,0 +1,47 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: pwsh
+        run: |
+          & windows\build.cmd
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory RightSnap | Out-Null
+          Copy-Item windows\RightSnap.exe, windows\README.txt RightSnap
+          Compress-Archive RightSnap RightSnap-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: RightSnap-Windows.zip, if-no-files-found: error }
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash mac/build.sh
+      - name: Test
+        timeout-minutes: 2
+        run: mac/build/RightSnap.app/Contents/MacOS/RightSnap --self-test
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: mac/build/RightSnap-Mac.zip, if-no-files-found: error }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" RightSnap-Windows.zip RightSnap-Mac.zip --repo "$GITHUB_REPOSITORY" --title "RightSnap $GITHUB_REF_NAME" --notes "Hold Ctrl, drag, let go, paste. Setup steps are in the README."
+        env: { GH_TOKEN: '${{ github.token }}' }
