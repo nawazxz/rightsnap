@@ -17,9 +17,19 @@ jobs:
         run: |
           & windows\build.cmd
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:GestureTest.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll windows\test\GestureTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory RightSnap | Out-Null
           Copy-Item windows\RightSnap.exe, windows\README.txt RightSnap
           Compress-Archive RightSnap RightSnap-Windows.zip
+      - name: Test
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          Start-Process windows\RightSnap.exe
+          Start-Sleep 2
+          .\GestureTest.exe overlay.png
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: RightSnap-Windows.zip, if-no-files-found: error }
   mac:

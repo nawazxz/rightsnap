@@ -147,13 +147,15 @@ final class Toast {
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
 
-    func show(_ text: String, seconds: Double) {
+    func show(_ text: String, seconds: Double, success: Bool = false) {
         close()
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = .white
+        let font = NSFont.systemFont(ofSize: success ? 18 : 13, weight: .semibold)
+        let words = NSMutableAttributedString()
+        if success { words.append(NSAttributedString(string: "\u{2713}  ", attributes: [.font: font, .foregroundColor: NSColor.systemGreen])) }
+        words.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white]))
+        let label = NSTextField(labelWithAttributedString: words)
         label.sizeToFit()
-        let size = CGSize(width: label.frame.width + 24, height: label.frame.height + 14)
+        let size = CGSize(width: label.frame.width + 32, height: label.frame.height + 20)
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
@@ -164,7 +166,7 @@ final class Toast {
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor(white: 0.11, alpha: 1).cgColor
         view.layer?.cornerRadius = 7
-        label.setFrameOrigin(CGPoint(x: 12, y: 7))
+        label.setFrameOrigin(CGPoint(x: 16, y: 10))
         view.addSubview(label)
         p.contentView = view
         p.orderFrontRegardless()
@@ -289,7 +291,7 @@ final class App: NSObject, NSApplicationDelegate {
         p.arguments = args
         p.terminationHandler = { _ in
             DispatchQueue.main.async { [weak self] in
-                if NSPasteboard.general.changeCount != before { self?.toast.show("Copied", seconds: 0.8) }
+                if NSPasteboard.general.changeCount != before { self?.toast.show("Copied", seconds: 1.5, success: true) }
                 else if !interactive { self?.toast.show("Copy failed, try again", seconds: 2.5) }
             }
         }

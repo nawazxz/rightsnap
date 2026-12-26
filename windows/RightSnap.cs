@@ -313,15 +313,17 @@ class Overlay : QuietForm
 class Toast : QuietForm
 {
     readonly string text;
+    readonly bool done;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
-    public Toast(string message, Point near, int ms)
+    public Toast(string message, Point near, int ms, bool success)
     {
+        done = success;
         text = message;
-        Font = new Font("Segoe UI", 10f);
+        Font = new Font("Segoe UI Semibold", success ? 14f : 10f);
         BackColor = Color.FromArgb(28, 28, 28);
         Size t = TextRenderer.MeasureText(text, Font);
-        Size = new Size(t.Width + 24, t.Height + 14);
+        Size = new Size(t.Width + 32 + (done ? 30 : 0), t.Height + 22);
         Rectangle area = Screen.FromPoint(near).WorkingArea;
         Location = new Point(Math.Max(area.Left, Math.Min(near.X + 14, area.Right - Width)),
                              Math.Max(area.Top, Math.Min(near.Y + 14, area.Bottom - Height)));
@@ -331,7 +333,16 @@ class Toast : QuietForm
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        TextRenderer.DrawText(e.Graphics, text, Font, ClientRectangle, Color.White,
+        Rectangle area = ClientRectangle;
+        if (done)
+        {
+            float y = Height / 2f;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Pen p = new Pen(Color.FromArgb(74, 222, 128), 3.5f))
+                e.Graphics.DrawLines(p, new PointF[] { new PointF(18, y), new PointF(25, y + 7), new PointF(39, y - 8) });
+            area = new Rectangle(40, 0, Width - 48, Height);
+        }
+        TextRenderer.DrawText(e.Graphics, text, Font, area, Color.White,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
     protected override void Dispose(bool disposing)
@@ -479,7 +490,7 @@ class App : Form
                 d.SetData("PNG", false, png);
                 Clipboard.SetDataObject(d, true, 10, 50);
             }
-            Say("Copied", 800);
+            Say("Copied", 1500, true);
         }
         catch (Exception)
         {
@@ -488,10 +499,12 @@ class App : Form
         }
     }
 
-    void Say(string message, int ms)
+    void Say(string message, int ms) { Say(message, ms, false); }
+
+    void Say(string message, int ms, bool success)
     {
         if (toast != null) toast.Close();
-        toast = new Toast(message, Cursor.Position, ms);
+        toast = new Toast(message, Cursor.Position, ms, success);
         toast.Show();
     }
 

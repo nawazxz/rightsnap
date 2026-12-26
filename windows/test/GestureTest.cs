@@ -5,6 +5,7 @@ class T : Form {
   [DllImport("user32.dll")] static extern void keybd_event(byte k,byte s,uint f,UIntPtr e);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
   static int rights, lefts, ctrls, fails;
   protected override void OnPaint(PaintEventArgs e){ e.Graphics.Clear(Color.Red); e.Graphics.FillRectangle(Brushes.Blue,200,0,400,400); }
   protected override void OnMouseUp(MouseEventArgs e){ if(e.Button==MouseButtons.Right) rights++; if(e.Button==MouseButtons.Left){ lefts++; if((ModifierKeys&Keys.Control)!=0) ctrls++; } }
@@ -21,6 +22,8 @@ class T : Form {
     Point home=Cursor.Position;
     T f=new T(); f.FormBorderStyle=FormBorderStyle.None; f.StartPosition=FormStartPosition.Manual; f.Bounds=new Rectangle(500,300,600,400); f.TopMost=true; f.Show(); f.Activate(); Wait(400);
     Point a=new Point(600,350), b=new Point(800,500);
+    // Never click on anything but our own window.
+    foreach(Point p in new Point[]{a,b,new Point(905,605)}) if(WindowFromPoint(p)!=f.Handle){ Console.WriteLine("STOPPED: test window is not in front, nothing was clicked"); return 99; }
     Cursor.Position=a; Wait(50); Ev(8); Ev(16); Check("right-click untouched",rights==1,""); rights=0; Ev(8); Drag(a,b); Ev(16); Check("right-drag untouched",rights==1,"");
     lefts=0; Cursor.Position=a; Ev(2); Drag(a,b); Ev(4); Check("plain left-drag untouched",lefts==1,"");
     lefts=0; ctrls=0; Cursor.Position=a; Key(17,false); Ev(2); Ev(4); Key(17,true); Wait(100); Check("Ctrl+click reaches app with Ctrl",lefts==1&&ctrls==1,lefts+"/"+ctrls);
@@ -29,7 +32,7 @@ class T : Form {
     using(Bitmap s=new Bitmap(600,400)){ using(Graphics g=Graphics.FromImage(s)) g.CopyFromScreen(500,300,0,0,s.Size); s.Save(Environment.GetCommandLineArgs()[1]); }
     Ev(4); Key(17,true); Wait(300); ShotCheck("Ctrl+drag copies exact area"); Check("drag not leaked",lefts==0,""); Check("focus kept",fg==GetForegroundWindow(),"");
     var png=Clipboard.GetData("PNG") as System.IO.MemoryStream; bool pok=false; if(png!=null) using(Image pi=Image.FromStream(png)) pok=pi.Width==200&&pi.Height==150; Check("PNG entry for browsers",pok,"");
-    Point c1=new Point(805,505), c2=new Point(905,605); Cursor.Position=a; Key(17,false); Ev(2); Drag(a,b); Ev(4); Wait(100);
+    Point c1=new Point(805,505), c2=new Point(905,605); Cursor.Position=a; Key(17,false); Ev(2); Drag(a,b); Ev(4); Wait(100); using(Bitmap s=new Bitmap(300,150)){ using(Graphics g=Graphics.FromImage(s)) g.CopyFromScreen(780,470,0,0,s.Size); s.Save(Environment.GetCommandLineArgs()[1]+".label.png"); }
     Cursor.Position=c1; Ev(2); Drag(c1,c2); Ev(4); Key(17,true); Wait(300); Bitmap q=new Bitmap(Clipboard.GetImage()); bool clean=q.Width==100; for(int x=0;x<q.Width;x+=3) for(int y=0;y<q.Height;y+=3) if(q.GetPixel(x,y).ToArgb()!=Color.Blue.ToArgb()) clean=false; Check("label not in next picture",clean,q.Width+"x"+q.Height);
     Clipboard.Clear(); Cursor.Position=b; Key(17,false); Ev(2); Drag(b,a); Key(17,true); Ev(4); Wait(300); ShotCheck("backwards, Ctrl released early");
     Clipboard.Clear(); lefts=0; Cursor.Position=a; Key(17,false); Ev(2); Drag(a,b); Key(27,false); Key(27,true); Ev(4); Key(17,true); Wait(300); Check("Esc cancels, no Start menu",!Clipboard.ContainsImage()&&lefts==0&&fg==GetForegroundWindow(),"");
