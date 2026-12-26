@@ -96,6 +96,12 @@ private func live(_ app: App) {
     let a = CGPoint(x: 300, y: 250), b = CGPoint(x: 500, y: 400)
     func reset() { main { lefts = 0; controls = 0; _ = NSPasteboard.general.clearContents() } }
 
+    // First, before any click lands in our own test window and activates it.
+    func front() -> pid_t? { main { NSWorkspace.shared.frontmostApplication?.processIdentifier } }
+    let before = front(), wasActive = main { NSApp.isActive }
+    reset(); drag(a, b); pause(0.8)
+    check("live: focus not taken", front() == before && main { NSApp.isActive } == wasActive && !wasActive, "active before: \(wasActive)")
+
     reset(); drag(a, b, control: false); pause(0.3)
     check("live: plain drag reaches app", main { lefts == 1 && app.gesture.phase == .idle }, "\(main { lefts })")
     reset(); mouse(.leftMouseDown, a); mouse(.leftMouseUp, a); pause(0.3)
@@ -103,7 +109,6 @@ private func live(_ app: App) {
     reset(); drag(a, b); pause(1.2)
     checkShot("live: Control-drag copies exact area", scale: scale)
     check("live: drag not leaked", main { lefts == 0 })
-    check("live: focus not taken", main { !NSApp.isActive })
     reset(); drag(b, a); pause(1.2)
     checkShot("live: backwards drag", scale: scale)
     reset(); drag(a, b, release: false)
