@@ -33,7 +33,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: RightSnap-Windows.zip, if-no-files-found: error }
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
