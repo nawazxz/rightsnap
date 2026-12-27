@@ -1,9 +1,12 @@
 // RightSnap: hold Ctrl, drag, release -> the area is on the clipboard.
+// Ctrl+Shift+drag adds to the group, so one paste gives every picture.
 // C# 5 only, so it builds with the compiler that ships with Windows (build.cmd).
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -62,7 +65,7 @@ static class MouseHook
     static volatile int state = Idle;
     public static volatile bool Paused;
     static Point start, latest;
-    static bool moveQueued, fromCtrl, eatRightUp;
+    static bool moveQueued, fromCtrl, withShift, eatRightUp;
     static readonly object gate = new object();
     static Native.HookProc proc; // static: must not be garbage collected
     static App app;
@@ -97,14 +100,16 @@ static class MouseHook
     }
 
     // It was a Ctrl+click, not a drag: hand it to the app underneath.
-    public static void ReplayCtrlClick()
+    public static void ReplayCtrlClick(bool shift)
     {
-        bool held = Down(0x11);
+        bool held = Down(0x11), pressShift = shift && !Down(0x10);
         if (!held) Native.keybd_event(0x11, 0, 0, Ours);
+        if (pressShift) Native.keybd_event(0x10, 0, 0, Ours);
         Native.INPUT[] i = new Native.INPUT[2];
         i[0].mi.flags = 0x0002; i[0].mi.extra = Ours;
         i[1].mi.flags = 0x0004; i[1].mi.extra = Ours;
         Native.SendInput(2, i, Marshal.SizeOf(typeof(Native.INPUT)));
+        if (pressShift) Native.keybd_event(0x10, 0, 2, Ours);
         if (!held) Native.keybd_event(0x11, 0, 2, Ours);
     }
 
@@ -141,7 +146,7 @@ static class MouseHook
     static bool Handle(int msg, Point p)
     {
         Point from = start;
-        bool ctrl = fromCtrl;
+        bool ctrl = fromCtrl, shift = withShift;
         switch (msg)
         {
             case 0x0200: // move
@@ -154,17 +159,18 @@ static class MouseHook
                 return false;
 
             case 0x0201: // left down
-                if (state == Armed) { lock (gate) start = p; fromCtrl = false; state = Dragging; return true; }
-                // Ctrl on its own; Ctrl+Shift and Ctrl+Alt go straight to the app.
-                if (Paused || !Down(0x11) || Down(0x10) || Down(0x12)) { state = Idle; return false; }
+                if (state == Armed) { lock (gate) start = p; fromCtrl = withShift = false; state = Dragging; return true; }
+                // Ctrl or Ctrl+Shift; Ctrl+Alt goes straight to the app.
+                if (Paused || !Down(0x11) || Down(0x12)) { state = Idle; return false; }
                 lock (gate) start = p;
                 fromCtrl = true;
+                withShift = Down(0x10);
                 state = Pending;
                 return true;
 
             case 0x0202: // left up
-                if (state == Pending) { state = Idle; app.Post(ReplayCtrlClick); return true; }
-                if (state == Dragging) { state = Idle; app.Post(delegate { app.Finish(from, p, ctrl); }); return true; }
+                if (state == Pending) { state = Idle; app.Post(delegate { ReplayCtrlClick(shift); }); return true; }
+                if (state == Dragging) { state = Idle; app.Post(delegate { app.Finish(from, p, ctrl, shift); }); return true; }
                 if (state == Swallow) { state = Idle; return true; }
                 return false;
 
@@ -388,6 +394,7 @@ class App : Form
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) SnapSoon(); };
         tray.Visible = true;
 
+        DeleteOldGroups();
         MouseHook.Start(this);
     }
 
@@ -460,6 +467,42 @@ class App : Form
         if (overlay != null) { overlay.Close(); overlay.Dispose(); overlay = null; }
     }
 
+    static readonly TimeSpan GroupLife = TimeSpan.FromMinutes(10);
+    static readonly string Folder = Path.Combine(Path.GetTempPath(), "RightSnap");
+    readonly List<byte[]> group = new List<byte[]>();
+    DateTime lastShot;
+
+    // The clipboard holds only one picture, so a group goes on it as files.
+    // Terminals take text, not files, so the paths are there as text too.
+    void AddFiles(DataObject d)
+    {
+        string dir = Path.Combine(Folder, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(dir);
+        StringCollection files = new StringCollection();
+        List<string> text = new List<string>();
+        for (int i = 0; i < group.Count; i++)
+        {
+            string f = Path.Combine(dir, "screenshot-" + (i + 1) + ".png");
+            File.WriteAllBytes(f, group[i]);
+            files.Add(f);
+            text.Add(f.Contains(" ") ? "\"" + f + "\"" : f);
+        }
+        d.SetFileDropList(files);
+        d.SetText(string.Join(" ", text.ToArray()), TextDataFormat.UnicodeText);
+    }
+
+    static void DeleteOldGroups()
+    {
+        try
+        {
+            if (!Directory.Exists(Folder)) return;
+            foreach (string dir in Directory.GetDirectories(Folder))
+                if (Directory.GetCreationTimeUtc(dir) < DateTime.UtcNow.AddDays(-1)) Directory.Delete(dir, true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     static Rectangle Area(Point a, Point b)
     {
         return Rectangle.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
@@ -467,14 +510,14 @@ class App : Form
 
     public void Select(Point a, Point b) { if (overlay != null) overlay.SetSelection(Area(a, b)); }
 
-    public void Finish(Point a, Point b, bool ctrlClick)
+    public void Finish(Point a, Point b, bool ctrlClick, bool shift)
     {
         if (overlay == null) return;
         Rectangle r = Area(a, b);
         if (r.Width < 12 && r.Height < 12) // a wobbly click, not a drag
         {
             End();
-            if (ctrlClick) MouseHook.ReplayCtrlClick();
+            if (ctrlClick) MouseHook.ReplayCtrlClick(shift);
             return;
         }
         if (r.Width < 3 || r.Height < 3) { End(); return; }
@@ -485,12 +528,19 @@ class App : Form
             {
                 End();
                 shot.Save(png, ImageFormat.Png);
+                if (!shift || DateTime.UtcNow - lastShot > GroupLife) group.Clear();
+                group.Add(png.ToArray());
+                lastShot = DateTime.UtcNow;
                 DataObject d = new DataObject();
-                d.SetData(DataFormats.Bitmap, true, shot);
-                d.SetData("PNG", false, png);
+                if (group.Count == 1)
+                {
+                    d.SetData(DataFormats.Bitmap, true, shot);
+                    d.SetData("PNG", false, png);
+                }
+                else AddFiles(d);
                 Clipboard.SetDataObject(d, true, 10, 50);
             }
-            Say("Copied", 1500, true);
+            Say(group.Count == 1 ? "Copied" : group.Count + " copied", 1500, true);
         }
         catch (Exception)
         {

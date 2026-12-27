@@ -6,9 +6,9 @@ class T : Form {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
-  static int rights, lefts, ctrls, fails;
+  static int rights, lefts, ctrls, shifts, fails;
   protected override void OnPaint(PaintEventArgs e){ e.Graphics.Clear(Color.Red); e.Graphics.FillRectangle(Brushes.Blue,200,0,400,400); }
-  protected override void OnMouseUp(MouseEventArgs e){ if(e.Button==MouseButtons.Right) rights++; if(e.Button==MouseButtons.Left){ lefts++; if((ModifierKeys&Keys.Control)!=0) ctrls++; } }
+  protected override void OnMouseUp(MouseEventArgs e){ if(e.Button==MouseButtons.Right) rights++; if(e.Button==MouseButtons.Left){ lefts++; if((ModifierKeys&Keys.Control)!=0) ctrls++; if((ModifierKeys&Keys.Shift)!=0) shifts++; } }
   static void Wait(int ms){ int t=Environment.TickCount; while(Environment.TickCount-t<ms){ Application.DoEvents(); Thread.Sleep(5);} }
   static void Ev(uint f){ mouse_event(f,0,0,0,UIntPtr.Zero); Wait(60); }
   static void Drag(Point a, Point b){ for(int i=1;i<=20;i++){ int x=a.X+(b.X-a.X)*i/20, y=a.Y+(b.Y-a.Y)*i/20; Size z=Screen.PrimaryScreen.Bounds.Size; mouse_event(0x8001,(x*65536+z.Width-1)/z.Width,(y*65536+z.Height-1)/z.Height,0,UIntPtr.Zero); Wait(12); if(i==20&&Cursor.Position!=b) Console.WriteLine("note: pointer at "+Cursor.Position+" wanted "+b);} }
@@ -38,6 +38,14 @@ class T : Form {
     Clipboard.Clear(); lefts=0; Cursor.Position=a; Key(17,false); Ev(2); Drag(a,b); Key(27,false); Key(27,true); Ev(4); Key(17,true); Wait(300); Check("Esc cancels, no Start menu",!Clipboard.ContainsImage()&&lefts==0&&fg==GetForegroundWindow(),"");
     rights=0; Cursor.Position=a; Key(17,false); Ev(2); Drag(a,b); Ev(8); Ev(16); Ev(4); Key(17,true); Wait(200); Check("right-click cancels",!Clipboard.ContainsImage()&&rights==0&&lefts==0,"");
     Key(17,false);Key(18,false);Key(83,false);Key(83,true);Key(18,true);Key(17,true); Wait(300); Cursor.Position=a; Ev(2); Drag(a,b); Ev(4); Wait(300); ShotCheck("Ctrl+Alt+S then drag"); Check("nothing leaked",lefts==0,"");
+    // Group: normal shot, then two more with Shift.
+    lefts=0; Key(17,false); Cursor.Position=a; Ev(2); Drag(a,b); Ev(4); Wait(200); Key(16,false);
+    Cursor.Position=c1; Ev(2); Drag(c1,c2); Ev(4); Wait(200); Cursor.Position=b; Ev(2); Drag(b,a); Ev(4); Key(16,true); Key(17,true); Wait(400);
+    var fl=Clipboard.GetFileDropList(); string sizes=""; foreach(string x in fl) using(Image im=Image.FromFile(x)) sizes+=im.Width+"x"+im.Height+" ";
+    Check("Ctrl+Shift+drag groups three",sizes=="200x150 100x100 200x150 "&&lefts==0,sizes);
+    string[] paths=new string[fl.Count]; fl.CopyTo(paths,0); Check("group paths as text",Clipboard.GetText()==string.Join(" ",paths),Clipboard.GetText());
+    lefts=0; ctrls=0; shifts=0; Cursor.Position=a; Key(17,false); Key(16,false); Ev(2); Ev(4); Key(16,true); Key(17,true); Wait(100); Check("Ctrl+Shift+click reaches app",lefts==1&&ctrls==1&&shifts==1,lefts+"/"+ctrls+"/"+shifts);
+    Key(17,false); Cursor.Position=a; Ev(2); Drag(a,b); Ev(4); Key(17,true); Wait(300); ShotCheck("next normal shot starts fresh"); Check("no old files left on clipboard",!Clipboard.ContainsFileDropList()&&!Clipboard.ContainsText(),"");
     f.Close(); Cursor.Position=home;
     if(txt!=null) Clipboard.SetText(txt); else if(img!=null) Clipboard.SetImage(img); else if(files!=null) Clipboard.SetFileDropList(files); else Clipboard.Clear();
     Console.WriteLine(fails==0?"ALL PASS":"FAILS: "+fails); return fails; }
