@@ -11,11 +11,11 @@ private func testRules() {
     var log: [String] = []
     let g = Gesture()
     g.onBegin = { log.append("begin") }
-    g.onFinish = { log.append("finish \(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))") }
+    g.onFinish = { log.append("finish \(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" + ($1 ? " add" : "")) }
     g.onCancel = { log.append("cancel") }
-    g.onClick = { _ in log.append("click") }
+    g.onClick = { log.append($1 ? "shift-click" : "click") }
     let a = CGPoint(x: 300, y: 250), b = CGPoint(x: 100, y: 100)
-    func run(_ steps: [(Gesture.Input, CGPoint)], control: Bool = true) -> [Bool] { log = []; return steps.map { g.handle($0.0, at: $0.1, controlOnly: control) } }
+    func run(_ steps: [(Gesture.Input, CGPoint)], control: Bool = true, shift: Bool = false) -> [Bool] { log = []; return steps.map { g.handle($0.0, at: $0.1, control: control, shift: shift) } }
 
     check("rule: plain drag passes", run([(.down, a), (.drag, b), (.up, b)], control: false) == [false, false, false] && log.isEmpty)
     check("rule: Control-drag captures", run([(.down, a), (.drag, b), (.up, b)]) == [true, true, true] && log == ["begin", "finish 100,100 200x150"], "\(log)")
@@ -23,6 +23,8 @@ private func testRules() {
     check("rule: wobbly click replays", run([(.down, a), (.drag, CGPoint(x: 308, y: 250)), (.up, CGPoint(x: 307, y: 250))]) == [true, true, true] && log == ["begin", "cancel", "click"], "\(log)")
     check("rule: right-click cancels", run([(.down, a), (.drag, b), (.otherDown, b), (.otherUp, b), (.up, b)]) == [true, true, true, true, true] && log == ["begin", "cancel"], "\(log)")
     check("rule: right-click alone passes", run([(.otherDown, a), (.otherUp, a)]) == [false, false])
+    check("rule: Shift adds", run([(.down, a), (.drag, b), (.up, b)], shift: true) == [true, true, true] && log == ["begin", "finish 100,100 200x150 add"], "\(log)")
+    check("rule: Control-Shift-click replays", run([(.down, a), (.up, a)], shift: true) == [true, true] && log == ["shift-click"], "\(log)")
     g.paused = true
     check("rule: pause passes", run([(.down, a), (.drag, b), (.up, b)]) == [false, false, false] && log.isEmpty)
 }
@@ -38,9 +40,11 @@ private final class Halves: NSView {
 private func main<T>(_ f: () -> T) -> T { DispatchQueue.main.sync(execute: f) }
 private func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 
+private var holdShift = false
+
 private func mouse(_ type: CGEventType, _ p: CGPoint, control: Bool = true, button: CGMouseButton = .left) {
     let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button)!
-    e.flags = control ? .maskControl : []
+    e.flags = control ? (holdShift ? [.maskControl, .maskShift] : .maskControl) : []
     e.setIntegerValueField(.mouseEventClickState, value: 1)
     e.post(tap: .cghidEventTap)
     pause(0.02)
@@ -111,6 +115,18 @@ private func live(_ app: App) {
     check("live: drag not leaked", main { lefts == 0 })
     reset(); drag(b, a); pause(1.2)
     checkShot("live: backwards drag", scale: scale)
+    holdShift = true
+    drag(a, b); pause(1.0)
+    drag(CGPoint(x: 420, y: 250), CGPoint(x: 520, y: 350)); pause(1.0)
+    holdShift = false
+    let urls = main { (NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? [] }
+    let sizes = urls.compactMap { (try? Data(contentsOf: $0)).flatMap { NSBitmapImageRep(data: $0) } }.map { "\($0.pixelsWide / scale)x\($0.pixelsHigh / scale)" }
+    check("live: Control-Shift-drag groups three", sizes == ["200x150", "200x150", "100x100"], "\(sizes)")
+    let text = main { NSPasteboard.general.string(forType: .string) } ?? ""
+    check("live: group paths as text", text.split(separator: "\n").map(String.init) == urls.map { $0.path } && urls.count == 3, text.replacingOccurrences(of: "\n", with: " | "))
+    drag(a, b); pause(1.0)
+    checkShot("live: next normal shot starts fresh", scale: scale)
+    check("live: no old files on clipboard", main { NSPasteboard.general.string(forType: .fileURL) == nil && NSPasteboard.general.string(forType: .string) == nil })
     reset(); drag(a, b, release: false)
     for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)!; k.flags = .maskControl; k.post(tap: .cghidEventTap); pause(0.1) }
     let swallowed = main { app.gesture.phase == .swallow }

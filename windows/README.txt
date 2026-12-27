@@ -6,9 +6,12 @@
    Click More info, then Run anyway.
 3. Hold Ctrl and drag over an area. Let go, then paste with Ctrl+V.
 
+4. Need several? Hold Ctrl+Shift and drag to add more, then paste them all at once.
+
 Cancel: Esc or right-click while dragging.
 Another way: Ctrl+Alt+S, then drag.
 Start with Windows, Pause, Exit: right-click the icon near the clock.
 
-It only copies to the clipboard. It saves no files and sends nothing online.
+Nothing is sent online. Groups of screenshots are kept as files in your temporary
+folder, and ones older than a day are deleted when RightSnap starts.
 Source code: https://github.com/nawazxz/rightsnap
